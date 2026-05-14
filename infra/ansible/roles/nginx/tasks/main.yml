@@ -1,0 +1,32 @@
+---
+- name: Install nginx
+  apt:
+    name: nginx
+    state: present
+
+- name: Enable and start nginx
+  systemd:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Ensure nginx includes conf.d
+  lineinfile:
+    path: /etc/nginx/nginx.conf
+    regexp: '^\s*include /etc/nginx/conf\.d/'
+    line: '    include /etc/nginx/conf.d/*.conf;'
+    insertafter: 'http {'
+    state: present
+  notify: reload nginx
+
+- name: Check SSL certificate existence
+  stat:
+    path: "/etc/letsencrypt/live/{{ domain }}/fullchain.pem"
+  register: ssl_cert_stat
+
+- name: Set ssl_cert_exists fact
+  set_fact:
+    ssl_cert_exists: "{{ ssl_cert_stat.stat.exists }}"
+
+- name: Deploy mixit nginx config
+  include_tasks: update_config.yml

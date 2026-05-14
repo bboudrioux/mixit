@@ -1,0 +1,19 @@
+---
+app_name: mixit
+app_dir: /opt/mixit
+app_uploads_dir: /opt/mixit/uploads
+
+docker_registry: ghcr.io
+docker_image_api: ghcr.io/bboudrioux/mixit-api
+docker_image_web: ghcr.io/bboudrioux/mixit-web
+
+domain: mixit.creativebrain.fr
+
+port_range_start: 8100
+port_range_end: 8200
+certbot_email: bboudrioux@gmail.com
+nginx_conf_dir: /etc/nginx/conf.d
+certbot_webroot: /var/www/certbot
+
+# playbook_dir = infra/ansible/playbooks → ../../.. = project root
+project_root: "{{ playbook_dir }}/../../.."

@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build
+dist/
+.next/
+out/
+build/
+
+# Env
+.env
+.env.local
+.env.prod
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Uploads (local dev)
+uploads/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Claude / superpowers — never commit
+docs/superpowers/
+docs/specs/
+.claude/
+.superpowers/
+*.retry
+
+# Ansible secrets
+infra/ansible/secrets.yml
+
+# Build info
+*.tsbuildinfo

@@ -1,0 +1,22 @@
+---
+# Mixit — provision & deploy (idempotent: safe to re-run on every deploy)
+# Usage: ansible-playbook playbooks/deploy.yml --extra-vars "@../secrets.yml"
+#
+# Required secrets (see secrets.yml.example):
+#   docker_registry_user / docker_registry_password
+#   db_password / redis_password
+#   jwt_secret / jwt_refresh_secret
+#   vapid_public_key / vapid_private_key
+#   smtp_host / smtp_port / smtp_from (optional, defaults provided)
+
+- name: Mixit — provision & deploy
+  hosts: production
+  become: true
+  gather_facts: true
+
+  roles:
+    - { role: system,  tags: [system]  }
+    - { role: docker,  tags: [docker]  }
+    - { role: nginx,   tags: [nginx]   }
+    - { role: certbot, tags: [certbot] }
+    - { role: apps,    tags: [apps]    }

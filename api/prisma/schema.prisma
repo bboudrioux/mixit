@@ -1,0 +1,273 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Users ───────────────────────────────────────────────────────────────────
+
+model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  name              String?
+  avatar            String?
+  passwordHash      String
+  role              Role               @default(USER)
+  preferences       UserPreferences?
+  pantryItems       PantryItem[]
+  savedRecipes      SavedRecipe[]
+  ratings           Rating[]
+  cookingHistory    CookingHistory[]
+  pushSubscriptions PushSubscription[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model UserPreferences {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dietaryType     DietaryType @default(OMNIVORE)
+  allergies       Allergy[]
+  spiceLevel      Int         @default(2) // 0-5
+  cuisines        String[]
+  skillLevel      SkillLevel  @default(INTERMEDIATE)
+  defaultServings Int         @default(2)
+  maxCookTime     Int? // minutes, null = pas de limite
+  blacklisted     String[] // ingredient IDs exclus systématiquement
+}
+
+// ─── Ingredients ─────────────────────────────────────────────────────────────
+
+model Ingredient {
+  id                String                 @id @default(cuid())
+  name              String                 @unique
+  aliases           String[] // synonymes pour l'autocomplétion
+  category          IngredientCategory
+  defaultUnit       String
+  caloriesPer100g   Float?
+  proteinPer100g    Float?
+  carbsPer100g      Float?
+  fatPer100g        Float?
+  seasons           Season[]
+  pantryItems       PantryItem[]
+  recipeIngredients RecipeIngredient[]
+  substitutes       IngredientSubstitute[] @relation("IngredientFrom")
+  substitutedBy     IngredientSubstitute[] @relation("IngredientTo")
+}
+
+model IngredientSubstitute {
+  id     String     @id @default(cuid())
+  fromId String
+  from   Ingredient @relation("IngredientFrom", fields: [fromId], references: [id])
+  toId   String
+  to     Ingredient @relation("IngredientTo", fields: [toId], references: [id])
+  ratio  Float      @default(1.0) // 1 unité de X = ratio unités de Y
+  note   String?
+
+  @@unique([fromId, toId])
+}
+
+// ─── Pantry ──────────────────────────────────────────────────────────────────
+
+model PantryItem {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity     Float?
+  unit         String?
+  expiresAt    DateTime?
+  notified     Boolean    @default(false) // alerte push envoyée
+  addedAt      DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([userId, ingredientId])
+  @@index([expiresAt])
+}
+
+// ─── Recipes ─────────────────────────────────────────────────────────────────
+
+model Recipe {
+  id                 String             @id @default(cuid())
+  title              String
+  slug               String             @unique
+  description        String?
+  imageUrl           String? // chemin relatif ex: /uploads/recipes/xxx.webp
+  servings           Int                @default(4)
+  prepTime           Int // minutes
+  cookTime           Int // minutes
+  difficulty         Difficulty
+  dietaryTags        String[]
+  cuisineType        String?
+  mealType           MealType
+  seasons            Season[]
+  caloriesPerServing Float?
+  ingredients        RecipeIngredient[]
+  steps              RecipeStep[]
+  ratings            Rating[]
+  savedBy            SavedRecipe[]
+  cookingHistory     CookingHistory[]
+  status             RecipeStatus       @default(PUBLISHED)
+  viewCount          Int                @default(0)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([status, mealType, difficulty])
+}
+
+model RecipeIngredient {
+  id           String     @id @default(cuid())
+  recipeId     String
+  recipe       Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity     Float
+  unit         String
+  isOptional   Boolean    @default(false)
+  importance   Int        @default(3) // 1-5 : pondère la pénalité si manquant
+  note         String? // ex: "finement émincé"
+
+  @@unique([recipeId, ingredientId])
+}
+
+model RecipeStep {
+  id          String  @id @default(cuid())
+  recipeId    String
+  recipe      Recipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  order       Int
+  instruction String
+  duration    Int? // secondes — déclenche minuteur en mode cuisine
+  tip         String?
+
+  @@unique([recipeId, order])
+}
+
+// ─── Social / Historique ─────────────────────────────────────────────────────
+
+model Rating {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  score     Int // 1-5
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, recipeId])
+}
+
+model SavedRecipe {
+  id       String   @id @default(cuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId String
+  recipe   Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  savedAt  DateTime @default(now())
+
+  @@unique([userId, recipeId])
+}
+
+model CookingHistory {
+  id       String   @id @default(cuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId String
+  recipe   Recipe   @relation(fields: [recipeId], references: [id])
+  cookedAt DateTime @default(now())
+
+  @@index([userId, cookedAt])
+}
+
+// ─── Notifications ───────────────────────────────────────────────────────────
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum DietaryType {
+  OMNIVORE
+  VEGETARIAN
+  VEGAN
+  PESCETARIAN
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+  DESSERT
+}
+
+enum SkillLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  CHEF
+}
+
+enum RecipeStatus {
+  PUBLISHED
+  DRAFT
+}
+
+enum Season {
+  SPRING
+  SUMMER
+  AUTUMN
+  WINTER
+}
+
+enum IngredientCategory {
+  VEGETABLES
+  FRUITS
+  MEAT
+  FISH
+  SEAFOOD
+  DAIRY
+  EGGS
+  GRAINS
+  LEGUMES
+  HERBS
+  SPICES
+  CONDIMENTS
+  FATS
+  OTHERS
+}
+
+enum Allergy {
+  GLUTEN
+  LACTOSE
+  NUTS
+  EGGS
+  SHELLFISH
+  SOY
+  FISH
+  SESAME
+  PEANUTS
+}

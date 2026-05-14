@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Design tokens ────────────────────────────────────────────────────── */
+@layer base {
+  :root {
+    --bg:               #FFFFFF;
+    --bg-subtle:        #F8FAFC;
+    --bg-muted:         #F1F5F9;
+    --surface:          #FFFFFF;
+    --border:           #E2E8F0;
+    --border-subtle:    #F1F5F9;
+    --text:             #0F172A;
+    --text-muted:       #64748B;
+    --text-placeholder: #94A3B8;
+    --green:            #059669;
+    --green-bg:         #ECFDF5;
+    --green-border:     #A7F3D0;
+    --orange:           #E67E22;
+    --orange-bg:        #FFF7ED;
+    --orange-border:    #FED7AA;
+  }
+
+  .dark {
+    --bg:               #0F172A;
+    --bg-subtle:        #1E293B;
+    --bg-muted:         #334155;
+    --surface:          #1E293B;
+    --border:           #334155;
+    --border-subtle:    #1E293B;
+    --text:             #F1F5F9;
+    --text-muted:       #94A3B8;
+    --text-placeholder: #64748B;
+    --green:            #10B981;
+    --green-bg:         #064E3B;
+    --green-border:     #065F46;
+    --orange:           #F97316;
+    --orange-bg:        #431407;
+    --orange-border:    #9A3412;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9999px; }
+}
+
+/* ── Components ───────────────────────────────────────────────────────── */
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-[var(--green)] text-white font-outfit font-semibold
+           px-6 py-3 rounded-full transition-all duration-150
+           hover:opacity-90 active:scale-95 disabled:opacity-50
+           disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-[var(--surface)] text-[var(--text)] border border-[var(--border)]
+           font-outfit font-medium px-6 py-3 rounded-full
+           transition-all duration-150
+           hover:border-[var(--green)] hover:text-[var(--green)] active:scale-95;
+  }
+
+  .btn-orange {
+    @apply inline-flex items-center justify-center gap-2
+           bg-[var(--orange)] text-white font-outfit font-semibold
+           px-6 py-3 rounded-full transition-all duration-150
+           hover:opacity-90 active:scale-95;
+  }
+
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    @apply rounded-3xl overflow-hidden;
+  }
+
+  .input {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    @apply w-full px-4 py-3 rounded-2xl
+           focus:outline-none transition-all duration-150;
+  }
+  .input::placeholder { color: var(--text-placeholder); }
+  .input:focus {
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent);
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium;
+  }
+  .badge-green  { background: var(--green-bg); color: var(--green); @apply badge; }
+  .badge-orange { background: var(--orange-bg); color: var(--orange); @apply badge; }
+  .badge-gray   { @apply badge bg-[var(--bg-muted)] text-[var(--text-muted)]; }
+  .badge-red    { @apply badge bg-red-50 text-red-600 dark:bg-red-950 dark:text-red-400; }
+}
+
+/* Mode cuisine — toujours sombre, indépendamment du thème */
+.cook-mode {
+  @apply fixed inset-0 z-50 overflow-hidden;
+  background: #0F172A;
+  color: white;
+}

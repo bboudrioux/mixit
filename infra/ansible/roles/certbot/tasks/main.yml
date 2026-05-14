@@ -1,0 +1,40 @@
+---
+- name: Install certbot
+  apt:
+    name: certbot
+    state: present
+    update_cache: true
+
+- name: Check if SSL certificate exists
+  stat:
+    path: "/etc/letsencrypt/live/{{ domain }}/fullchain.pem"
+  register: cert_stat
+
+- name: Obtain SSL certificate via webroot
+  command: >
+    certbot certonly --webroot
+    -w {{ certbot_webroot }}
+    -d {{ domain }}
+    --email {{ certbot_email }}
+    --agree-tos
+    --non-interactive
+    --no-eff-email
+  when: not cert_stat.stat.exists
+  notify: reload nginx
+
+- name: Ensure certbot renewal timer is enabled
+  systemd:
+    name: certbot.timer
+    enabled: true
+    state: started
+  failed_when: false
+
+- name: Install post-renewal nginx reload hook
+  copy:
+    dest: /etc/letsencrypt/renewal-hooks/post/reload-nginx.sh
+    content: |
+      #!/bin/bash
+      systemctl reload nginx
+    mode: '0755'
+    owner: root
+    group: root

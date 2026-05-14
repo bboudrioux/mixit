@@ -1,0 +1,234 @@
+---
+- name: Create app directory
+  file:
+    path: "{{ app_dir }}"
+    state: directory
+    mode: '0750'
+
+- name: Create uploads directory
+  file:
+    path: "{{ app_uploads_dir }}"
+    state: directory
+    owner: "1001"
+    group: "1001"
+    mode: '0755'
+
+# ── Port allocation (once — persisted in ports.yml) ───────────────────────────
+- name: Check if port allocation exists
+  stat:
+    path: "{{ app_dir }}/ports.yml"
+  register: ports_file_stat
+
+- name: Read existing port allocation
+  slurp:
+    src: "{{ app_dir }}/ports.yml"
+  register: ports_file_content
+  when: ports_file_stat.stat.exists
+
+- name: Set port facts from existing allocation
+  set_fact:
+    mixit_web_port: "{{ (ports_file_content.content | b64decode | from_yaml).mixit_web_port }}"
+    mixit_api_port: "{{ (ports_file_content.content | b64decode | from_yaml).mixit_api_port }}"
+  when: ports_file_stat.stat.exists
+
+- name: Scan used TCP ports on host
+  shell: ss -tlnp 2>/dev/null | awk 'NR>1{print $4}' | grep -oE '[0-9]+$' | sort -un
+  register: used_ports_raw
+  when: not ports_file_stat.stat.exists
+  changed_when: false
+
+- name: Allocate two free ports in range {{ port_range_start }}-{{ port_range_end }}
+  shell: |
+    used="{{ used_ports_raw.stdout_lines | join(' ') }}"
+    count=0
+    for p in $(seq {{ port_range_start }} {{ port_range_end }}); do
+      if ! echo " $used " | grep -qw "$p"; then
+        echo $p
+        count=$((count+1))
+        [ $count -ge 2 ] && break
+      fi
+    done
+  register: allocated_ports_raw
+  when: not ports_file_stat.stat.exists
+  changed_when: false
+
+- name: Fail if not enough free ports found
+  fail:
+    msg: "Could not find 2 free ports in range {{ port_range_start }}-{{ port_range_end }}"
+  when: not ports_file_stat.stat.exists and allocated_ports_raw.stdout_lines | length < 2
+
+- name: Set port facts from fresh allocation
+  set_fact:
+    mixit_web_port: "{{ allocated_ports_raw.stdout_lines[0] }}"
+    mixit_api_port: "{{ allocated_ports_raw.stdout_lines[1] }}"
+  when: not ports_file_stat.stat.exists
+
+- name: Persist port allocation
+  copy:
+    dest: "{{ app_dir }}/ports.yml"
+    content: |
+      mixit_web_port: {{ mixit_web_port }}
+      mixit_api_port: {{ mixit_api_port }}
+    mode: '0600'
+  when: not ports_file_stat.stat.exists
+
+- name: Show allocated ports
+  debug:
+    msg: "web=127.0.0.1:{{ mixit_web_port }}  api=127.0.0.1:{{ mixit_api_port }}"
+
+# ── Build images on control machine ──────────────────────────────────────────
+- name: Log in to Docker registry (local)
+  shell: >
+    echo "{{ docker_registry_password }}" |
+    docker login {{ docker_registry }} -u "{{ docker_registry_user }}" --password-stdin
+  delegate_to: localhost
+  become: false
+  no_log: true
+  changed_when: false
+
+- name: Build api image
+  shell: >
+    docker build
+    -f {{ project_root }}/api/Dockerfile
+    -t {{ docker_image_api }}:latest
+    {{ project_root }}/api
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Build api migrate image (build stage — includes devDeps for ts-node)
+  shell: >
+    docker build
+    --target build
+    -f {{ project_root }}/api/Dockerfile
+    -t {{ docker_image_api }}:migrate
+    {{ project_root }}/api
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Build web image
+  shell: >
+    docker build
+    -f {{ project_root }}/web/Dockerfile
+    --build-arg NEXT_PUBLIC_API_URL=https://{{ domain }}
+    --build-arg NEXT_PUBLIC_VAPID_PUBLIC_KEY="{{ vapid_public_key }}"
+    -t {{ docker_image_web }}:latest
+    {{ project_root }}/web
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Push api image
+  shell: docker push {{ docker_image_api }}:latest
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Push api migrate image
+  shell: docker push {{ docker_image_api }}:migrate
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+- name: Push web image
+  shell: docker push {{ docker_image_web }}:latest
+  delegate_to: localhost
+  become: false
+  changed_when: true
+
+# ── Registry login on VPS ─────────────────────────────────────────────────────
+- name: Log in to Docker registry (VPS)
+  shell: >
+    echo "{{ docker_registry_password }}" |
+    docker login {{ docker_registry }} -u "{{ docker_registry_user }}" --password-stdin
+  no_log: true
+  changed_when: false
+
+# ── Compose + deploy ──────────────────────────────────────────────────────────
+- name: Render docker-compose.yml
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ app_dir }}/docker-compose.yml"
+    mode: '0640'
+
+- name: Pull latest images
+  shell: "docker pull {{ item }}"
+  loop:
+    - "{{ docker_image_api }}:latest"
+    - "{{ docker_image_api }}:migrate"
+    - "{{ docker_image_web }}:latest"
+  changed_when: true
+
+- name: Deploy stack
+  block:
+    - name: Try stack deploy
+      shell: >
+        docker stack deploy
+        --with-registry-auth
+        --resolve-image always
+        --prune
+        -c {{ app_dir }}/docker-compose.yml
+        {{ app_name }}
+      changed_when: true
+  rescue:
+    - name: Remove stack on irrecoverable error
+      shell: "docker stack rm {{ app_name }}"
+      changed_when: true
+      failed_when: false
+
+    - name: Wait for stack removal to complete
+      shell: "docker stack ls --format '{% raw %}{{.Name}}{% endraw %}' | grep -q '^{{ app_name }}$'"
+      register: stack_check
+      until: stack_check.rc != 0
+      retries: 12
+      delay: 5
+      failed_when: false
+      changed_when: false
+
+    - name: Redeploy stack after cleanup
+      shell: >
+        docker stack deploy
+        --with-registry-auth
+        --resolve-image always
+        --prune
+        -c {{ app_dir }}/docker-compose.yml
+        {{ app_name }}
+      changed_when: true
+
+# ── Migrations & seed ─────────────────────────────────────────────────────────
+- name: Wait for postgres to be ready
+  shell: >
+    docker run --rm
+    --network {{ app_name }}-net
+    postgres:16-alpine
+    sh -c "until pg_isready -h postgres -U mixit; do sleep 2; done"
+  register: pg_ready
+  retries: 15
+  delay: 5
+  until: pg_ready.rc == 0
+  changed_when: false
+
+- name: Run migrations and seed
+  shell: >
+    docker run --rm
+    --network {{ app_name }}-net
+    -e DATABASE_URL="postgresql://mixit:{{ db_password | urlencode }}@postgres:5432/mixit"
+    {{ docker_image_api }}:migrate
+    sh -c "npx prisma migrate deploy && npm run prisma:seed"
+  changed_when: true
+
+# ── Nginx upstream ────────────────────────────────────────────────────────────
+- name: Check SSL certificate
+  stat:
+    path: "/etc/letsencrypt/live/{{ domain }}/fullchain.pem"
+  register: ssl_cert_stat
+
+- name: Set ssl_cert_exists fact
+  set_fact:
+    ssl_cert_exists: "{{ ssl_cert_stat.stat.exists }}"
+
+- name: Update nginx config
+  include_role:
+    name: nginx
+    tasks_from: update_config.yml
